@@ -160,6 +160,8 @@ export function HomeScreen({ navigation }: Props) {
 
         <TouchableOpacity
           activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel="Configurações"
           onPress={() => navigation.navigate('Settings')}
           style={styles.settingsBtn}
         >
@@ -251,7 +253,7 @@ export function HomeScreen({ navigation }: Props) {
           <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.loadingText}>Carregando garagem...</Text>
         </View>
-      ) : (
+      ) : error ? null : (
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
@@ -294,6 +296,8 @@ export function HomeScreen({ navigation }: Props) {
       )}
 
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Adicionar veículo"
         style={styles.fab}
         onPress={() => navigation.navigate('AddCar')}
         activeOpacity={0.85}

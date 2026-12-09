@@ -106,15 +106,9 @@ export function RegisterScreen({ navigation }: Props) {
         return;
       }
 
-      setSuccess('Conta criada com sucesso. Faça login para continuar.');
-      setName('');
-      setEmail('');
-      setPassword('');
-      setConfirmPassword('');
-
-      setTimeout(() => {
-        navigation.goBack();
-      }, 700);
+      if (result.needsConfirmation) {
+        setSuccess('Confira seu e-mail para confirmar a conta. Depois, volte para entrar.');
+      }
     } catch {
       setError('Não foi possível criar sua conta agora.');
     } finally {

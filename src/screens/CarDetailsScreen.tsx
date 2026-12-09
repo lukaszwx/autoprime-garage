@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Pressable,
   Alert,
+  Platform,
   SafeAreaView,
   ActivityIndicator,
 } from 'react-native';
@@ -41,6 +42,8 @@ export function CarDetailsScreen({ route, navigation }: Props) {
   const [veiculo, setVeiculo] = useState<Veiculo | undefined>();
   const [isLoading, setIsLoading] = useState(true);
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const statusColor: Record<StatusVeiculo, string> = {
     available: theme.colors.success,
@@ -55,12 +58,15 @@ export function CarDetailsScreen({ route, navigation }: Props) {
       async function loadVeiculo() {
         try {
           setIsLoading(true);
+          setLoadError('');
 
           const nextCar = await veiculoService.obterVeiculoPorId(carId);
 
           if (isActive) {
             setVeiculo(nextCar);
           }
+        } catch {
+          if (isActive) setLoadError('Não foi possível carregar o veículo.');
         } finally {
           if (isActive) {
             setIsLoading(false);
@@ -76,116 +82,55 @@ export function CarDetailsScreen({ route, navigation }: Props) {
     }, [carId])
   );
 
-  async function handleReserve() {
-    if (!veiculo || isActionLoading) return;
+  async function changeStatus(nextStatus: StatusVeiculo) {
+    if (!veiculo || isActionLoading || veiculo.status === 'sold') return;
 
-    if (veiculo.status === 'sold') {
-      Alert.alert(
-        'Veículo indisponível',
-        'Este veículo já foi vendido.'
-      );
-      return;
-    }
-
+    setIsActionLoading(true);
+    setActionError('');
     try {
-      setIsActionLoading(true);
-
-      const nextStatus: StatusVeiculo =
-        veiculo.status === 'reserved'
-          ? 'available'
-          : 'reserved';
-
-      const updated =
-        await veiculoService.atualizarStatusVeiculo(
-          veiculo.id,
-          nextStatus
-        );
-
-      if (!updated) {
-        Alert.alert(
-          'Erro',
-          'Não foi possível atualizar o status.'
-        );
-        return;
+      const updated = await veiculoService.atualizarStatusVeiculo(
+        veiculo.id, veiculo.status, nextStatus,
+      );
+      if (updated) {
+        setVeiculo(updated);
+      } else {
+        const current = await veiculoService.obterVeiculoPorId(veiculo.id);
+        setVeiculo(current);
+        setActionError('O status mudou. Confira o veículo e tente novamente.');
       }
-
-      setVeiculo(updated);
-
-      Alert.alert(
-        nextStatus === 'reserved'
-          ? 'Reserva realizada'
-          : 'Reserva removida',
-        nextStatus === 'reserved'
-          ? 'O veículo foi reservado com sucesso.'
-          : 'O veículo voltou para disponível.'
-      );
     } catch {
-      Alert.alert(
-        'Erro',
-        'Falha ao conectar com o banco de dados.'
-      );
+      setActionError('Não foi possível atualizar o status. Tente novamente.');
     } finally {
       setIsActionLoading(false);
     }
   }
 
-  function handleEdit() {
-    if (!veiculo || isActionLoading) return;
-
-    navigation.navigate('EditCar', {
-      carId: veiculo.id,
-    });
+  function confirmAction(title: string, message: string, label: string, action: () => void) {
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) action();
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: label, style: 'destructive', onPress: action },
+    ]);
   }
 
   function handleDelete() {
     if (!veiculo || isActionLoading) return;
 
-    Alert.alert(
-      'Excluir veículo',
-      `Deseja realmente excluir ${veiculo.nome}?`,
-      [
-        {
-          text: 'Cancelar',
-          style: 'cancel',
-        },
-        {
-          text: 'Excluir',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setIsActionLoading(true);
-
-              const deleted =
-                await veiculoService.excluirVeiculo(
-                  veiculo.id
-                );
-
-              if (!deleted) {
-                Alert.alert(
-                  'Erro',
-                  'Não foi possível excluir o veículo.'
-                );
-                return;
-              }
-
-              Alert.alert(
-                'Veículo removido',
-                'O veículo foi excluído com sucesso.'
-              );
-
-              navigation.goBack();
-            } catch {
-              Alert.alert(
-                'Erro',
-                'Falha ao conectar com o banco.'
-              );
-            } finally {
-              setIsActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
+    confirmAction('Excluir veículo', `Deseja excluir ${veiculo.nome}?`, 'Excluir', async () => {
+      setIsActionLoading(true);
+      setActionError('');
+      try {
+        await veiculoService.excluirVeiculo(veiculo.id);
+        navigation.goBack();
+      } catch {
+        setActionError('Não foi possível excluir o veículo. Tente novamente.');
+      } finally {
+        setIsActionLoading(false);
+      }
+    });
   }
 
   if (isLoading) {
@@ -199,12 +144,15 @@ export function CarDetailsScreen({ route, navigation }: Props) {
     );
   }
 
-  if (!veiculo) {
+  if (loadError || !veiculo) {
     return (
       <SafeAreaView style={styles.centered}>
         <Text style={styles.notFound}>
-          Veículo não encontrado.
+          {loadError || 'Veículo não encontrado.'}
         </Text>
+        <Pressable onPress={() => navigation.goBack()}>
+          <Text style={styles.secondaryButtonText}>Voltar</Text>
+        </Pressable>
       </SafeAreaView>
     );
   }
@@ -298,14 +246,11 @@ export function CarDetailsScreen({ route, navigation }: Props) {
 
           <View style={styles.specs}>
             <Spec label="Ano" value={String(veiculo.ano)} />
-            <Spec label="Motor" value={veiculo.motor} />
-            <Spec
-              label="0-100 km/h"
-              value={veiculo.aceleracao}
-            />
+            {veiculo.motor ? <Spec label="Motor" value={veiculo.motor} /> : null}
+            {veiculo.aceleracao ? <Spec label="0–100 km/h" value={veiculo.aceleracao} /> : null}
           </View>
 
-          <View style={styles.section}>
+          {veiculo.descricao ? <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               Sobre o veículo
             </Text>
@@ -313,15 +258,18 @@ export function CarDetailsScreen({ route, navigation }: Props) {
             <Text style={styles.description}>
               {veiculo.descricao}
             </Text>
-          </View>
+          </View> : null}
 
           <View style={styles.actions}>
+            {actionError ? (
+              <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{actionError}</Text>
+            ) : null}
             <Pressable
               disabled={
                 isActionLoading ||
                 veiculo.status === 'sold'
               }
-              onPress={handleReserve}
+              onPress={() => changeStatus(veiculo.status === 'reserved' ? 'available' : 'reserved')}
               style={({ pressed }) => [
                 styles.primaryButton,
                 (pressed || isActionLoading) &&
@@ -337,10 +285,25 @@ export function CarDetailsScreen({ route, navigation }: Props) {
               </Text>
             </Pressable>
 
+            {veiculo.status === 'reserved' ? (
+              <Pressable
+                disabled={isActionLoading}
+                style={styles.secondaryButton}
+                onPress={() => confirmAction(
+                  'Marcar como vendido',
+                  `Confirma a venda de ${veiculo.nome}?`,
+                  'Marcar como vendido',
+                  () => { void changeStatus('sold'); },
+                )}
+              >
+                <Text style={styles.secondaryButtonText}>Marcar como vendido</Text>
+              </Pressable>
+            ) : null}
+
             <View style={styles.secondaryActions}>
               <Pressable
                 disabled={isActionLoading}
-                onPress={handleEdit}
+                onPress={() => navigation.navigate('EditCar', { carId: veiculo.id })}
                 style={({ pressed }) => [
                   styles.secondaryButton,
                   (pressed || isActionLoading) &&

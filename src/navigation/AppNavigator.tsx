@@ -13,26 +13,24 @@ import { AddCarScreen } from '../screens/AddCarScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 
 import { useTheme } from '../context/ThemeContext';
-import { authService } from '../services/authService';
+import { supabase } from '../services/supabaseConfig';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function AppNavigator() {
   const { theme, navigationTheme } = useTheme();
 
-  const [initialRoute, setInitialRoute] =
-    useState<keyof RootStackParamList | null>(null);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
   useEffect(() => {
-    async function checkSession() {
-      const session = await authService.getSession();
-      setInitialRoute(session ? 'Home' : 'Login');
-    }
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSignedIn(Boolean(session));
+    });
 
-    checkSession();
+    return () => data.subscription.unsubscribe();
   }, []);
 
-  if (!initialRoute) {
+  if (signedIn === null) {
     return (
       <View
         style={[
@@ -48,7 +46,6 @@ export function AppNavigator() {
   return (
     <NavigationContainer theme={navigationTheme}>
       <Stack.Navigator
-        initialRouteName={initialRoute}
         screenOptions={{
           headerShown: false,
           contentStyle: {
@@ -58,15 +55,20 @@ export function AppNavigator() {
           gestureEnabled: true,
         }}
       >
-        <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="Register" component={RegisterScreen} />
-
-        <Stack.Screen name="Home" component={HomeScreen} />
-        <Stack.Screen name="Settings" component={SettingsScreen} />
-
-        <Stack.Screen name="CarDetails" component={CarDetailsScreen} />
-        <Stack.Screen name="AddCar" component={AddCarScreen} />
-        <Stack.Screen name="EditCar" component={AddCarScreen} />
+        {signedIn ? (
+          <Stack.Group navigationKey="signed-in">
+            <Stack.Screen name="Home" component={HomeScreen} />
+            <Stack.Screen name="Settings" component={SettingsScreen} />
+            <Stack.Screen name="CarDetails" component={CarDetailsScreen} />
+            <Stack.Screen name="AddCar" component={AddCarScreen} />
+            <Stack.Screen name="EditCar" component={AddCarScreen} />
+          </Stack.Group>
+        ) : (
+          <Stack.Group navigationKey="signed-out">
+            <Stack.Screen name="Login" component={LoginScreen} />
+            <Stack.Screen name="Register" component={RegisterScreen} />
+          </Stack.Group>
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );
