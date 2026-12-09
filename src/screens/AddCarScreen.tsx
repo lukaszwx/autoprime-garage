@@ -12,7 +12,6 @@ import {
   useWindowDimensions,
   ActivityIndicator,
   Image,
-  Alert,
 } from 'react-native';
 
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -42,6 +41,14 @@ interface FormState {
 
 const fallbackImage =
   'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=1200&q=80';
+
+function parsePreco(raw: string): number {
+  const value = raw.trim();
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(value) || /^\d+,\d{1,2}$/.test(value)) {
+    return Number(value.replace(/\./g, '').replace(',', '.'));
+  }
+  return /^\d+(\.\d{1,2})?$/.test(value) ? Number(value) : NaN;
+}
 
 const empty: FormState = {
   nome: '',
@@ -86,15 +93,22 @@ export function AddCarScreen({
   const [isSaving, setIsSaving] =
     useState(false);
 
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+
   useEffect(() => {
     if (!carId) return;
 
-    async function loadVehicle() {
+    let active = true;
+
+    async function loadVehicle(id: string) {
       try {
         const v =
           await veiculoService.obterVeiculoPorId(
-            carId
+            id
           );
+
+        if (!active) return;
 
         if (v) {
           setForm({
@@ -107,13 +121,18 @@ export function AddCarScreen({
             descricao: v.descricao,
             imagem: v.imagem ?? '',
           });
+        } else {
+          setLoadError('Veículo não encontrado.');
         }
+      } catch {
+        if (active) setLoadError('Não foi possível carregar o veículo.');
       } finally {
-        setLoadingInitial(false);
+        if (active) setLoadingInitial(false);
       }
     }
 
-    loadVehicle();
+    void loadVehicle(carId);
+    return () => { active = false; };
   }, [carId]);
 
   function setField(
@@ -137,9 +156,6 @@ export function AddCarScreen({
       'marca',
       'ano',
       'preco',
-      'motor',
-      'aceleracao',
-      'descricao',
     ];
 
     const newErrors: Partial<FormState> = {};
@@ -153,16 +169,17 @@ export function AddCarScreen({
 
     if (
       form.ano &&
-      (isNaN(Number(form.ano)) ||
-        Number(form.ano) < 1900)
+      (!/^\d{4}$/.test(form.ano.trim()) ||
+        Number(form.ano) < 1900 ||
+        Number(form.ano) > new Date().getFullYear() + 1)
     ) {
       newErrors.ano = 'Ano inválido';
     }
 
     if (
       form.preco &&
-      (isNaN(Number(form.preco)) ||
-        Number(form.preco) <= 0)
+      (!Number.isFinite(parsePreco(form.preco)) ||
+        parsePreco(form.preco) <= 0)
     ) {
       newErrors.preco = 'Preço inválido';
     }
@@ -181,7 +198,7 @@ export function AddCarScreen({
   }
 
   const formattedPrice = useMemo(() => {
-    const value = Number(form.preco);
+    const value = parsePreco(form.preco);
 
     if (isNaN(value) || value <= 0) {
       return 'R$ 0';
@@ -200,14 +217,8 @@ export function AddCarScreen({
   async function handleSave() {
     if (isSaving) return;
 
-    if (!validate()) {
-      Alert.alert(
-        'Campos inválidos',
-        'Revise os campos destacados.'
-      );
-
-      return;
-    }
+    setSaveError('');
+    if (!validate()) return;
 
     try {
       setIsSaving(true);
@@ -216,16 +227,14 @@ export function AddCarScreen({
         nome: form.nome.trim(),
         marca: form.marca.trim(),
         ano: Number(form.ano),
-        preco: Number(form.preco),
+        preco: parsePreco(form.preco),
         motor: form.motor.trim(),
         aceleracao:
           form.aceleracao.trim(),
         descricao:
           form.descricao.trim(),
         imagem:
-          form.imagem.trim() ||
-          undefined,
-        status: 'available' as const,
+          form.imagem.trim(),
       };
 
       if (isEdit && carId) {
@@ -239,24 +248,21 @@ export function AddCarScreen({
         );
       }
 
-      Alert.alert(
-        isEdit
-          ? 'Veículo atualizado'
-          : 'Veículo adicionado',
-        isEdit
-          ? 'As alterações foram salvas com sucesso.'
-          : 'O veículo foi cadastrado no acervo.'
-      );
-
       navigation.goBack();
     } catch {
-      Alert.alert(
-        'Erro',
-        'Não foi possível salvar o veículo.'
-      );
+      setSaveError('Não foi possível salvar o veículo. Tente novamente.');
     } finally {
       setIsSaving(false);
     }
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.loadingContainer}>
+        <Text accessibilityRole="alert" style={styles.loadingText}>{loadError}</Text>
+        <PremiumButton label="Voltar" onPress={() => navigation.goBack()} />
+      </SafeAreaView>
+    );
   }
 
   if (loadingInitial) {
@@ -393,7 +399,7 @@ export function AddCarScreen({
           </View>
 
           <Field
-            label="Motor *"
+            label="Motor (opcional)"
             value={form.motor}
             onChange={(v) =>
               setField('motor', v)
@@ -403,7 +409,7 @@ export function AddCarScreen({
           />
 
           <Field
-            label="Aceleração *"
+            label="Aceleração (opcional)"
             value={form.aceleracao}
             onChange={(v) =>
               setField(
@@ -416,7 +422,7 @@ export function AddCarScreen({
           />
 
           <Field
-            label="Descrição *"
+            label="Descrição (opcional)"
             value={form.descricao}
             onChange={(v) =>
               setField(
@@ -440,6 +446,9 @@ export function AddCarScreen({
             keyboardType="url"
           />
 
+          {saveError ? (
+            <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{saveError}</Text>
+          ) : null}
           {isSaving ? (
             <View
               style={styles.loadingButton}
@@ -517,7 +526,7 @@ function Field({
           styles.input,
           multiline &&
             styles.multiline,
-          error &&
+          Boolean(error) &&
             styles.inputError,
         ]}
         value={value}

@@ -1,10 +1,5 @@
-import { veiculosIniciais } from '../data/veiculos';
 import { StatusVeiculo, Veiculo } from '../types/veiculo';
-import {
-  SUPABASE_URL,
-  getSupabaseHeaders,
-  isSupabaseConfigured,
-} from './supabaseConfig';
+import { supabase } from './supabaseConfig';
 
 interface RegistroCarroSupabase {
   id: string;
@@ -19,8 +14,6 @@ interface RegistroCarroSupabase {
   description: string;
   created_at: string | null;
 }
-
-let cacheVeiculos: Veiculo[] = [...veiculosIniciais];
 
 function normalizarVeiculo(registro: RegistroCarroSupabase): Veiculo {
   return {
@@ -54,245 +47,59 @@ function criarPayloadSupabase(veiculo: Partial<Veiculo>) {
   return payload;
 }
 
-async function lerJsonSeguro<T>(response: Response): Promise<T | null> {
-  try {
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
-function atualizarCache(veiculo: Veiculo) {
-  const existe = cacheVeiculos.some((item) => item.id === veiculo.id);
-
-  cacheVeiculos = existe
-    ? cacheVeiculos.map((item) => (item.id === veiculo.id ? veiculo : item))
-    : [...cacheVeiculos, veiculo];
-}
-
-function removerDoCache(id: string) {
-  cacheVeiculos = cacheVeiculos.filter((veiculo) => veiculo.id !== id);
-}
-
-async function buscarVeiculosNoSupabase(): Promise<Veiculo[] | null> {
-  if (!isSupabaseConfigured) return null;
-
-  try {
-    const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/cars?select=*&order=brand.asc,name.asc`,
-      {
-        method: 'GET',
-        headers: getSupabaseHeaders(),
-      }
-    );
-
-    const result = await lerJsonSeguro<RegistroCarroSupabase[]>(response);
-
-    console.log('SUPABASE LIST STATUS:', response.status);
-    console.log('SUPABASE LIST RESULT:', result);
-
-    if (!response.ok || !Array.isArray(result)) {
-      return null;
-    }
-
-    return result.map(normalizarVeiculo);
-  } catch (error) {
-    console.log('SUPABASE LIST ERROR:', error);
-    return null;
-  }
-}
+type DadosVeiculo = Omit<Veiculo, 'id' | 'createdAt' | 'status'>;
 
 export const veiculoService = {
   async listarVeiculos(): Promise<Veiculo[]> {
-    const veiculosRemotos = await buscarVeiculosNoSupabase();
+    const { data, error } = await supabase.from('cars').select('*')
+      .order('brand').order('name');
 
-    if (veiculosRemotos === null) {
-      return [...cacheVeiculos];
-    }
-
-    if (veiculosRemotos.length === 0) {
-      cacheVeiculos = [...veiculosIniciais];
-      return [...cacheVeiculos];
-    }
-
-    cacheVeiculos = veiculosRemotos;
-    return [...cacheVeiculos];
+    if (error) throw error;
+    return data.map(normalizarVeiculo);
   },
 
   async obterVeiculoPorId(id: string): Promise<Veiculo | undefined> {
-    if (isSupabaseConfigured) {
-      try {
-        const response = await fetch(
-          `${SUPABASE_URL}/rest/v1/cars?id=eq.${encodeURIComponent(id)}&select=*&limit=1`,
-          {
-            method: 'GET',
-            headers: getSupabaseHeaders(),
-          }
-        );
+    const { data, error } = await supabase.from('cars').select('*')
+      .eq('id', id).maybeSingle();
 
-        const result = await lerJsonSeguro<RegistroCarroSupabase[]>(response);
-
-        console.log('SUPABASE GET STATUS:', response.status);
-        console.log('SUPABASE GET RESULT:', result);
-
-        if (response.ok && Array.isArray(result) && result[0]) {
-          const veiculo = normalizarVeiculo(result[0]);
-          atualizarCache(veiculo);
-          return veiculo;
-        }
-      } catch (error) {
-        console.log('SUPABASE GET ERROR:', error);
-      }
-    }
-
-    return cacheVeiculos.find((veiculo) => veiculo.id === id);
+    if (error) throw error;
+    return data ? normalizarVeiculo(data) : undefined;
   },
 
-  async adicionarVeiculo(veiculo: Omit<Veiculo, 'id'>): Promise<Veiculo> {
-    const payload = criarPayloadSupabase(veiculo);
+  async adicionarVeiculo(veiculo: DadosVeiculo): Promise<void> {
+    const { error } = await supabase.from('cars')
+      .insert(criarPayloadSupabase({ ...veiculo, status: 'available' }))
+      .select('id').single();
 
-    if (isSupabaseConfigured) {
-      try {
-        const response = await fetch(`${SUPABASE_URL}/rest/v1/cars`, {
-          method: 'POST',
-          headers: {
-            ...getSupabaseHeaders(),
-            Prefer: 'return=representation',
-          },
-          body: JSON.stringify(payload),
-        });
-
-        const result = await lerJsonSeguro<RegistroCarroSupabase[]>(response);
-
-        console.log('SUPABASE INSERT STATUS:', response.status);
-        console.log('SUPABASE INSERT RESULT:', result);
-
-        if (response.ok && Array.isArray(result) && result[0]) {
-          const criado = normalizarVeiculo(result[0]);
-          atualizarCache(criado);
-          return criado;
-        }
-      } catch (error) {
-        console.log('SUPABASE INSERT ERROR:', error);
-      }
-    }
-
-    const fallback: Veiculo = {
-      ...veiculo,
-      id: Date.now().toString(),
-    };
-
-    atualizarCache(fallback);
-    return fallback;
+    if (error) throw error;
   },
 
-  async atualizarVeiculo(
-    id: string,
-    atualizacoes: Partial<Veiculo>
-  ): Promise<Veiculo | null> {
-    const atual =
-      cacheVeiculos.find((veiculo) => veiculo.id === id) ??
-      (await veiculoService.obterVeiculoPorId(id));
+  async atualizarVeiculo(id: string, atualizacoes: DadosVeiculo): Promise<void> {
+    const { error } = await supabase.from('cars')
+      .update(criarPayloadSupabase(atualizacoes))
+      .eq('id', id).select('id').single();
 
-    if (!atual) return null;
-
-    const payload = criarPayloadSupabase(atualizacoes);
-
-    if (Object.keys(payload).length === 0) {
-      return atual;
-    }
-
-    if (isSupabaseConfigured) {
-      try {
-        const response = await fetch(
-          `${SUPABASE_URL}/rest/v1/cars?id=eq.${encodeURIComponent(id)}`,
-          {
-            method: 'PATCH',
-            headers: {
-              ...getSupabaseHeaders(),
-              Prefer: 'return=representation',
-            },
-            body: JSON.stringify(payload),
-          }
-        );
-
-        const result = await lerJsonSeguro<RegistroCarroSupabase[]>(response);
-
-        console.log('SUPABASE UPDATE STATUS:', response.status);
-        console.log('SUPABASE UPDATE RESULT:', result);
-
-        if (!response.ok) return null;
-
-        if (Array.isArray(result) && result[0]) {
-          const atualizado = normalizarVeiculo(result[0]);
-          atualizarCache(atualizado);
-          return atualizado;
-        }
-
-        const confirmado = await veiculoService.obterVeiculoPorId(id);
-        return confirmado ?? null;
-      } catch (error) {
-        console.log('SUPABASE UPDATE ERROR:', error);
-        return null;
-      }
-    }
-
-    const atualizadoLocal: Veiculo = {
-      ...atual,
-      ...atualizacoes,
-      id,
-    };
-
-    atualizarCache(atualizadoLocal);
-    return atualizadoLocal;
+    if (error) throw error;
   },
 
-  async excluirVeiculo(id: string): Promise<boolean> {
-    if (isSupabaseConfigured) {
-      try {
-        const response = await fetch(
-          `${SUPABASE_URL}/rest/v1/cars?id=eq.${encodeURIComponent(id)}`,
-          {
-            method: 'DELETE',
-            headers: {
-              ...getSupabaseHeaders(),
-              Prefer: 'return=representation',
-            },
-          }
-        );
+  async excluirVeiculo(id: string): Promise<void> {
+    const { error } = await supabase.from('cars')
+      .delete().eq('id', id).select('id').single();
 
-        const result = await lerJsonSeguro<RegistroCarroSupabase[]>(response);
-
-        console.log('SUPABASE DELETE STATUS:', response.status);
-        console.log('SUPABASE DELETE RESULT:', result);
-
-        if (!response.ok) return false;
-
-        if (Array.isArray(result) && result.length === 0) {
-          console.log('Nenhum veículo foi encontrado para exclusão.');
-          return false;
-        }
-
-        removerDoCache(id);
-        return true;
-      } catch (error) {
-        console.log('SUPABASE DELETE ERROR:', error);
-        return false;
-      }
-    }
-
-    const existia = cacheVeiculos.some((veiculo) => veiculo.id === id);
-
-    if (!existia) return false;
-
-    removerDoCache(id);
-    return true;
+    if (error) throw error;
   },
 
   async atualizarStatusVeiculo(
     id: string,
-    status: StatusVeiculo
+    statusAtual: StatusVeiculo,
+    proximoStatus: StatusVeiculo,
   ): Promise<Veiculo | null> {
-    return veiculoService.atualizarVeiculo(id, { status });
+    const { data, error } = await supabase.from('cars')
+      .update({ status: proximoStatus })
+      .eq('id', id).eq('status', statusAtual)
+      .select('*').maybeSingle();
+
+    if (error) throw error;
+    return data ? normalizarVeiculo(data) : null;
   },
 };

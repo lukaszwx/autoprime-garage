@@ -7,12 +7,12 @@ import {
   TouchableOpacity,
   SafeAreaView,
   ScrollView,
-  Alert,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SectionHeader } from '../components/SectionHeader';
 import { useTheme } from '../context/ThemeContext';
 import { RootStackParamList } from '../navigation/navigationTypes';
+import { authService } from '../services/authService';
 import { AppTheme } from '../styles/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
@@ -20,24 +20,21 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 export function SettingsScreen({ navigation }: Props) {
   const { theme, isDark, toggleTheme } = useTheme();
   const styles = createStyles(theme);
-  const [notifications, setNotifications] = useState(true);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
 
-  function handleLogout() {
-    Alert.alert(
-      'Sair da conta',
-      'Tem certeza que deseja encerrar sua sessão?',
-      [
-        {
-          text: 'Cancelar',
-          style: 'cancel',
-        },
-        {
-          text: 'Sair',
-          style: 'destructive',
-          onPress: () => navigation.replace('Login'),
-        },
-      ]
-    );
+  async function handleLogout() {
+    if (isSigningOut) return;
+
+    setIsSigningOut(true);
+    setLogoutError('');
+    try {
+      await authService.logout();
+    } catch {
+      setLogoutError('Não foi possível encerrar a sessão. Tente novamente.');
+    } finally {
+      setIsSigningOut(false);
+    }
   }
 
   return (
@@ -82,34 +79,11 @@ export function SettingsScreen({ navigation }: Props) {
 
           <SettingSwitchItem
             theme={theme}
-            title="Notificações"
-            description="Avisos sobre reservas, status e atualizações."
-            value={notifications}
-            onChange={setNotifications}
-          />
-
-          <View style={styles.divider} />
-
-          <SettingSwitchItem
-            theme={theme}
             title="Modo escuro"
             description="Visual premium para uso noturno."
             value={isDark}
             onChange={toggleTheme}
           />
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>Sistema</Text>
-            <Text style={styles.sectionTag}>Status</Text>
-          </View>
-
-          <InfoRow theme={theme} label="Banco de dados" value="Supabase" />
-          <View style={styles.divider} />
-          <InfoRow theme={theme} label="Persistência" value="Ativa" />
-          <View style={styles.divider} />
-          <InfoRow theme={theme} label="Catálogo" value="Veículos premium" />
         </View>
 
         <View style={styles.section}>
@@ -121,12 +95,14 @@ export function SettingsScreen({ navigation }: Props) {
           </Text>
         </View>
 
+        {logoutError ? <Text accessibilityRole="alert" style={styles.logoutText}>{logoutError}</Text> : null}
         <TouchableOpacity
+          disabled={isSigningOut}
           activeOpacity={0.85}
           style={styles.logoutBtn}
           onPress={handleLogout}
         >
-          <Text style={styles.logoutText}>Sair da conta</Text>
+          <Text style={styles.logoutText}>{isSigningOut ? 'Encerrando sessão…' : 'Sair da conta'}</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -166,23 +142,6 @@ function SettingSwitchItem({
         }}
         thumbColor={theme.colors.text}
       />
-    </View>
-  );
-}
-
-type InfoRowProps = {
-  theme: AppTheme;
-  label: string;
-  value: string;
-};
-
-function InfoRow({ theme, label, value }: InfoRowProps) {
-  const styles = createStyles(theme);
-
-  return (
-    <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value}</Text>
     </View>
   );
 }
@@ -316,26 +275,6 @@ function createStyles(theme: AppTheme) {
       color: theme.colors.muted,
       marginTop: 4,
       lineHeight: 18,
-    },
-    divider: {
-      height: 1,
-      backgroundColor: theme.colors.border,
-    },
-    infoRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: theme.spacing.md,
-    },
-    infoLabel: {
-      color: theme.colors.muted,
-      fontSize: theme.font.sm,
-      fontWeight: '600',
-    },
-    infoValue: {
-      color: theme.colors.text,
-      fontSize: theme.font.sm,
-      fontWeight: '800',
     },
     about: {
       fontSize: theme.font.sm,

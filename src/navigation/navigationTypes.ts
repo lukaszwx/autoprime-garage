@@ -17,20 +17,4 @@ export type RootStackParamList = {
   EditCar: {
     carId: string;
   };
-
-  // Future-proof
-  Favorites: undefined;
-
-  Profile: {
-    userId?: string;
-  };
-
-  Search: {
-    query?: string;
-  };
-
-  VehicleGallery: {
-    carId: string;
-    initialIndex?: number;
-  };
 };

@@ -109,7 +109,6 @@ export function LoginScreen({
         return;
       }
 
-      navigation.replace('Home');
     } catch {
       setError(
         'Não foi possível entrar agora.'
